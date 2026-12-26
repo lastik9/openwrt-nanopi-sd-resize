@@ -78,26 +78,23 @@ Type `EXPAND` to confirm. Keep over 32 MiB free on root and 64 MiB free in /tmp.
 | LAN and WAN steady for 20 seconds with SYS off | RAM checks passed |
 | SYS flashing for about 20 seconds | Failure. Inspect after boot |
 
-**After the second reboot, reconnect via SSH.** If the partition was already expanded, there may be only one reboot. Copy the entire block and paste it into the terminal as is. It detects the root partition automatically.
+**How to check the result after reboot**
+
+Wait for the router to finish and start up again. The network may briefly return after the first reboot and then disconnect again. This is normal.
+
+1. Open the router’s web interface (LuCI).
+2. Go to **Status → Overview → Storage → Disk space**.
+3. Check the total size. Expect about 14–15 GiB on a 16 GB card. If the size is close to your card’s capacity and there were no errors, **you’re done**. You can skip SSH.
+
+**If you’re already connected via SSH**, you can run this single command as written instead of opening LuCI.
 
 ```sh
 df -h /
-cat /proc/partitions
-root_id=$(awk '$5 == "/" && / - ext4 / {id=$3; n++} END {if (n==1) print id}' /proc/self/mountinfo)
-part=$(awk -v id="$root_id" '($1 ":" $2) == id && $4 ~ /^mmcblk[0-9]+p2$/ {print $4}' /proc/partitions)
-if [ -n "$part" ] && [ -b "/dev/$part" ]; then
-    echo "Root: /dev/$part"
-    tune2fs -l "/dev/$part" | grep -E 'Block count|Block size|Filesystem state'
-else
-    echo "STOP: Cannot identify the ext4 root partition"
-fi
 ```
 
-**Check the result.** In the row mounted on `/`, look at `Size` (total space) and `Available` (free space). On the 16 GB test card, the size grew from `98.3M` to `14.6G` with `14.5G` available. Other cards will show different values. You can also see disk space in LuCI under **Status → Overview → Storage → Disk space**.
+The `Size` column shows total space and `Available` shows free space. On the 16 GB test card these were `14.6G` and `14.5G`, respectively.
 
-If the size is close to the card capacity and `Filesystem state` shows `clean`, **you're done**.
-
-If the size is still around 100 MiB, you see errors, SYS flashed to signal failure, or `Filesystem state` is missing or differs from `clean`, save the output and see [Troubleshooting and recovery](#recovery).
+If the size is still around 100 MiB, you saw errors, or SYS flashed for about 20 seconds, see [Recovery](#recovery).
 
 <a id="how"></a>
 ## How it works
