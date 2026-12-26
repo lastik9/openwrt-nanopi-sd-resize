@@ -1,0 +1,105 @@
+# openwrt-nanopi-sd-resize
+
+[Русский](README.md) · **English**
+
+Grow the ext4 root filesystem on a NanoPi R3S / R3S-LTS over SSH. Leave the microSD in the board after flashing OpenWrt. The script detects the card capacity, grows partition 2 and runs offline filesystem maintenance from RAM.
+
+> [!WARNING]
+> Experimental 0.1.0. The manual procedure worked on a 32 GB R3S-LTS card. The automated script has not completed a hardware trial. Start with a spare card. Failure may require reflashing.
+
+| Configuration | Status |
+|---|---|
+| OpenWrt 25.12.7 EXT4, rockchip/armv8, r33553-be3d18fc70 | Target build |
+| 32 GB microSD | Manual result of 29.37 GiB in LuCI, up from 98.3 MiB |
+| Other capacities | Calculated from sector count, unverified on hardware |
+| SquashFS, eMMC, USB, GPT or extra partitions | Unsupported |
+
+## Contents
+
+- [Why expand](#why)
+- [Preparation](#prepare)
+  - [Backup](#backup)
+  - [Read-only check](#check)
+- [Run](#run)
+- [Indicators and verification](#result)
+- [How it works](#how)
+- [Recovery](#recovery)
+
+<a id="why"></a>
+## Why expand
+
+A raw image written with balenaEtcher leaves most of the card unallocated. Compare the partitions in `cat /proc/partitions` with usable filesystem space in `df -h /`. Filesystem metadata uses some of the capacity.
+
+<a id="prepare"></a>
+## Preparation
+
+1. Select the [official R3S EXT4 image](https://firmware-selector.openwrt.org/?id=friendlyarm_nanopi-r3s&target=rockchip%2Farmv8&version=25.12.7). Flashing erases the card.
+2. Boot from microSD with stable power, internet access on the router and physical access for recovery.
+3. In Windows PowerShell or a macOS / Linux terminal, use `ssh root@ROUTER_IP` with your router address. Run commands on OpenWrt unless stated otherwise.
+
+<a id="backup"></a>
+### Backup
+
+```sh
+sysupgrade -b /tmp/nanopi-backup.tar.gz
+```
+
+On your computer, use `scp -O root@ROUTER_IP:/tmp/nanopi-backup.tar.gz .` in another terminal. Verify the archive and keep it private. It contains configuration and may contain keys. Back up other data separately. Files in `/tmp` disappear on reboot.
+
+<a id="check"></a>
+### Read-only check
+
+```sh
+wget -O /tmp/expand.sh https://raw.githubusercontent.com/lastik9/openwrt-nanopi-sd-resize/main/expand.sh &&
+echo 'fe827b842db006d41573b3363051f88af7d6377d7454b412303ff697cf900cf9  /tmp/expand.sh' | sha256sum -c - &&
+sh /tmp/expand.sh --check
+```
+
+The download goes to RAM. Check mode only reads the disk layout and filesystem parameters. It installs nothing and does not reboot. Stop on a checksum mismatch. If you see `Already expanded`, no further action is needed.
+
+<a id="run"></a>
+## Run
+
+After a successful check, during the same boot, run
+
+```sh
+sh /tmp/expand.sh --expand
+```
+
+Type `EXPAND` to confirm. Keep over 32 MiB free on root and 64 MiB free in /tmp. The script installs tools via apk and downloads a SHA256-checked firmware image for OpenWrt validation. Expect network and SSH interruptions and up to two reboots. Allow automatic continuation after the first reboot. Keep power connected.
+
+<a id="result"></a>
+## Indicators and verification
+
+| R3S-LTS LEDs | Meaning |
+|---|---|
+| Steady SYS | Filesystem maintenance |
+| LAN and WAN steady for 20 seconds with SYS off | RAM checks passed |
+| SYS flashing for about 20 seconds | Failure. Inspect after boot |
+
+Reconnect via SSH and substitute the partition reported by the check in the final command.
+
+```sh
+df -h /
+cat /proc/partitions
+tune2fs -l /dev/mmcblk1p2 | grep -E 'Block count|Block size|Filesystem state'
+```
+
+See **Status → Overview → Storage → Disk space** in LuCI. Capacity varies by card.
+
+<a id="how"></a>
+## How it works
+
+The script identifies the disk from the root mount, checks for a two-partition MBR layout with 512-byte sectors, partition 2 starting at 64 MiB and an initial 104 or 128 MiB ext4 filesystem. It skips partition growth if already done.
+
+Before invoking `parted`, the script checks boot.scr for dynamic PARTUUID discovery. The MBR signature may change. A one-shot boot script checks the card CID, filesystem UUID and geometry. Growth may overwrite data in unallocated space.
+
+OpenWrt stage2 runs a custom RAM command instead of the firmware writer. The worker checks that root is offline, runs `e2fsck -fy`, verifies, runs `resize2fs`, then repairs and verifies again. Automatic repairs can change or discard damaged files. The size check allows a partial last group under 128 MiB.
+
+<a id="recovery"></a>
+## Recovery
+
+- Save any `STOP` message. If continuation fails after the first boot, inspect `cat /tmp/r3s-expand.log` before rebooting again. This log does not persist the final RAM stage.
+- Check partition sizes and `df -h /`. Never repair mounted ext4, bypass guards or invoke `--resume` manually.
+- If boot fails, preserve the affected card for recovery. Flash the official image onto a spare card and restore configuration in LuCI.
+- Normal sysupgrade may replace the partition layout. Back up before updating and verify space afterwards.
