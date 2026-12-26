@@ -5,12 +5,13 @@
 Расширение корневой ext4 на microSD через SSH прямо на NanoPi R3S / R3S-LTS. После записи OpenWrt оставьте карту в роутере. Скрипт определит её ёмкость, увеличит второй раздел и расширит файловую систему из оперативной памяти.
 
 > [!WARNING]
-> Экспериментальная версия 0.1.0. На NanoPi R3S-LTS с картой 32 ГБ проверена ручная последовательность. Автоматический сценарий целиком на устройстве ещё не запускался. Сначала используйте запасную карту. При сбое может потребоваться перезапись карты.
+> Стабильная версия [v1.0.0](https://github.com/lastik9/openwrt-nanopi-sd-resize/releases/tag/v1.0.0). Подтверждён один успешный автоматический запуск на microSD 16 ГБ. Сначала используйте запасную карту. При сбое может потребоваться перезапись карты.
 
 | Конфигурация | Статус |
 |---|---|
 | OpenWrt 25.12.7 EXT4, rockchip/armv8, r33553-be3d18fc70 | Целевая сборка |
-| microSD 32 ГБ | Вручную получено 29,37 ГиБ в LuCI вместо 98,3 МиБ |
+| microSD 16 ГБ | Скрипт расширил ext4 со 104 МиБ до 3 873 152 блоков по 4096 байт. После загрузки состояние `clean`, по `df -h /` доступно 14,5 ГиБ |
+| microSD 32 ГБ | Ручная процедура на NanoPi R3S-LTS. Получено 29,37 ГиБ в LuCI вместо 98,3 МиБ |
 | microSD другой ёмкости | Размер рассчитывается по секторам. На оборудовании не проверено |
 | SquashFS, eMMC, USB, GPT, дополнительные разделы | Не поддерживаются |
 
@@ -50,8 +51,8 @@ sysupgrade -b /tmp/nanopi-backup.tar.gz
 ### Проверка без изменений
 
 ```sh
-wget -O /tmp/expand.sh https://raw.githubusercontent.com/lastik9/openwrt-nanopi-sd-resize/main/expand.sh &&
-echo 'fe827b842db006d41573b3363051f88af7d6377d7454b412303ff697cf900cf9  /tmp/expand.sh' | sha256sum -c - &&
+wget -O /tmp/expand.sh https://raw.githubusercontent.com/lastik9/openwrt-nanopi-sd-resize/v1.0.0/expand.sh &&
+echo '1412c5d9233efc83ea7c57328b5f0946d787e2e4c3fa611b107213eeb9877bd3  /tmp/expand.sh' | sha256sum -c - &&
 sh /tmp/expand.sh --check
 ```
 

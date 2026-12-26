@@ -5,12 +5,13 @@
 Grow the ext4 root filesystem on a NanoPi R3S / R3S-LTS over SSH. Leave the microSD in the board after flashing OpenWrt. The script detects the card capacity, grows partition 2 and runs offline filesystem maintenance from RAM.
 
 > [!WARNING]
-> Experimental 0.1.0. The manual procedure worked on a 32 GB R3S-LTS card. The automated script has not completed a hardware trial. Start with a spare card. Failure may require reflashing.
+> Stable release [v1.0.0](https://github.com/lastik9/openwrt-nanopi-sd-resize/releases/tag/v1.0.0). One automated run succeeded on a 16 GB microSD card. Start with a spare card. Failure may require reflashing.
 
 | Configuration | Status |
 |---|---|
 | OpenWrt 25.12.7 EXT4, rockchip/armv8, r33553-be3d18fc70 | Target build |
-| 32 GB microSD | Manual result of 29.37 GiB in LuCI, up from 98.3 MiB |
+| 16 GB microSD | The script grew ext4 from 104 MiB to 3,873,152 blocks of 4096 bytes each. After boot, the filesystem state was `clean` and `df -h /` reported 14.5 GiB available |
+| 32 GB microSD | Manual procedure on NanoPi R3S-LTS. LuCI reported 29.37 GiB, up from 98.3 MiB |
 | Other capacities | Calculated from sector count, unverified on hardware |
 | SquashFS, eMMC, USB, GPT or extra partitions | Unsupported |
 
@@ -50,8 +51,8 @@ On your computer, use `scp -O root@ROUTER_IP:/tmp/nanopi-backup.tar.gz .` in ano
 ### Read-only check
 
 ```sh
-wget -O /tmp/expand.sh https://raw.githubusercontent.com/lastik9/openwrt-nanopi-sd-resize/main/expand.sh &&
-echo 'fe827b842db006d41573b3363051f88af7d6377d7454b412303ff697cf900cf9  /tmp/expand.sh' | sha256sum -c - &&
+wget -O /tmp/expand.sh https://raw.githubusercontent.com/lastik9/openwrt-nanopi-sd-resize/v1.0.0/expand.sh &&
+echo '1412c5d9233efc83ea7c57328b5f0946d787e2e4c3fa611b107213eeb9877bd3  /tmp/expand.sh' | sha256sum -c - &&
 sh /tmp/expand.sh --check
 ```
 
