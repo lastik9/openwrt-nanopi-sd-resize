@@ -78,15 +78,26 @@ Type `EXPAND` to confirm. Keep over 32 MiB free on root and 64 MiB free in /tmp.
 | LAN and WAN steady for 20 seconds with SYS off | RAM checks passed |
 | SYS flashing for about 20 seconds | Failure. Inspect after boot |
 
-Reconnect via SSH and substitute the partition reported by the check in the final command.
+**After the second reboot, reconnect via SSH.** If the partition was already expanded, there may be only one reboot. Copy the entire block and paste it into the terminal as is. It detects the root partition automatically.
 
 ```sh
 df -h /
 cat /proc/partitions
-tune2fs -l /dev/mmcblk1p2 | grep -E 'Block count|Block size|Filesystem state'
+root_id=$(awk '$5 == "/" && / - ext4 / {id=$3; n++} END {if (n==1) print id}' /proc/self/mountinfo)
+part=$(awk -v id="$root_id" '($1 ":" $2) == id && $4 ~ /^mmcblk[0-9]+p2$/ {print $4}' /proc/partitions)
+if [ -n "$part" ] && [ -b "/dev/$part" ]; then
+    echo "Root: /dev/$part"
+    tune2fs -l "/dev/$part" | grep -E 'Block count|Block size|Filesystem state'
+else
+    echo "STOP: Cannot identify the ext4 root partition"
+fi
 ```
 
-See **Status → Overview → Storage → Disk space** in LuCI. Capacity varies by card.
+**Check the result.** In the row mounted on `/`, look at `Size` (total space) and `Available` (free space). On the 16 GB test card, the size grew from `98.3M` to `14.6G` with `14.5G` available. Other cards will show different values. You can also see disk space in LuCI under **Status → Overview → Storage → Disk space**.
+
+If the size is close to the card capacity and `Filesystem state` shows `clean`, **you're done**.
+
+If the size is still around 100 MiB, you see errors, SYS flashed to signal failure, or `Filesystem state` is missing or differs from `clean`, save the output and see [Troubleshooting and recovery](#recovery).
 
 <a id="how"></a>
 ## How it works

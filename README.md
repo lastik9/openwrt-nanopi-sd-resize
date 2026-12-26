@@ -78,15 +78,26 @@ sh /tmp/expand.sh --expand
 | LAN и WAN горят вместе 20 секунд, SYS погашен | Проверки в RAM пройдены |
 | SYS мигает около 20 секунд | Ошибка. После загрузки проверьте состояние |
 
-Снова войдите по SSH. В последней команде подставьте имя раздела из вывода проверки.
+**После второй перезагрузки снова войдите по SSH.** Если раздел уже был расширен, перезагрузка может быть одна. Скопируйте блок целиком и вставьте в терминал без изменений. Имя раздела определится автоматически.
 
 ```sh
 df -h /
 cat /proc/partitions
-tune2fs -l /dev/mmcblk1p2 | grep -E 'Block count|Block size|Filesystem state'
+root_id=$(awk '$5 == "/" && / - ext4 / {id=$3; n++} END {if (n==1) print id}' /proc/self/mountinfo)
+part=$(awk -v id="$root_id" '($1 ":" $2) == id && $4 ~ /^mmcblk[0-9]+p2$/ {print $4}' /proc/partitions)
+if [ -n "$part" ] && [ -b "/dev/$part" ]; then
+    echo "Root: /dev/$part"
+    tune2fs -l "/dev/$part" | grep -E 'Block count|Block size|Filesystem state'
+else
+    echo "STOP: Cannot identify the ext4 root partition"
+fi
 ```
 
-В LuCI откройте **Status → Overview → Storage → Disk space**. Для другой карты размер будет отличаться.
+**Проверьте результат.** В строке с точкой монтирования `/` смотрите на `Size` (общий объём) и `Available` (свободное место). Например, на тестовой microSD 16 ГБ размер вырос с `98.3M` до `14.6G`, свободно `14.5G`. На другой карте цифры будут отличаться. Объём также виден в LuCI в разделе **Status → Overview → Storage → Disk space**.
+
+Если размер соответствует ёмкости карты и строка `Filesystem state` показывает `clean`, **всё готово**.
+
+Если размер остался около 100 МиБ, появились ошибки, мигал SYS или строка `Filesystem state` отсутствует либо отличается от `clean`, сохраните вывод и перейдите к разделу [Ошибки и восстановление](#recovery).
 
 <a id="how"></a>
 ## Как это работает
