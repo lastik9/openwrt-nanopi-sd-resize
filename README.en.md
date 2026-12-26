@@ -4,7 +4,7 @@
 
 After flashing OpenWrt, only a small part of the microSD is available for the system and packages. This script expands the partition on your NanoPi R3S / R3S-LTS. Leave the card in the router.
 
-**[Stable release v1.0.0](https://github.com/lastik9/openwrt-nanopi-sd-resize/releases/tag/v1.0.0)** · One successful automated test on a 16 GB microSD.
+**[Stable release v1.0.1](https://github.com/lastik9/openwrt-nanopi-sd-resize/releases/tag/v1.0.1)** · One successful automated test on a 16 GB microSD.
 
 > [!WARNING]
 > The script changes the partition layout and automatically repairs filesystem errors. Damaged files may be lost. Save your data on your computer and keep a spare card handy for recovery.
@@ -78,8 +78,8 @@ A prompt like `root@OpenWrt:~#` means you are on the router. Keep this window op
 **On the router over SSH.** Paste the entire block and press Enter. It downloads the script to temporary memory, verifies its SHA256 checksum and checks the card. The check leaves partitions unchanged, installs no packages and does not reboot the router.
 
 ```sh
-wget -O /tmp/expand.sh https://raw.githubusercontent.com/lastik9/openwrt-nanopi-sd-resize/v1.0.0/expand.sh &&
-echo '1412c5d9233efc83ea7c57328b5f0946d787e2e4c3fa611b107213eeb9877bd3  /tmp/expand.sh' | sha256sum -c - &&
+wget -O /tmp/expand.sh https://raw.githubusercontent.com/lastik9/openwrt-nanopi-sd-resize/v1.0.1/expand.sh &&
+echo 'aa855e8b5eae837462690e9fa3e06546e2ba6ca92c6f2f251dbc061fd76221c7  /tmp/expand.sh' | sha256sum -c - &&
 sh /tmp/expand.sh --check
 ```
 

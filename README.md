@@ -4,7 +4,7 @@
 
 После записи OpenWrt на microSD для системы и пакетов доступна лишь малая часть карты. Этот скрипт расширяет раздел прямо на NanoPi R3S / R3S-LTS. Карту можно оставить в роутере.
 
-**[Стабильная версия v1.0.0](https://github.com/lastik9/openwrt-nanopi-sd-resize/releases/tag/v1.0.0)** · Один успешный автоматический тест на microSD 16 ГБ.
+**[Стабильная версия v1.0.1](https://github.com/lastik9/openwrt-nanopi-sd-resize/releases/tag/v1.0.1)** · Один успешный автоматический тест на microSD 16 ГБ.
 
 > [!WARNING]
 > Скрипт меняет разметку карты и автоматически исправляет ошибки файловой системы. Повреждённые файлы могут быть потеряны. Сохраните данные на компьютере и держите под рукой запасную карту на случай восстановления.
@@ -78,8 +78,8 @@ printf 'Адрес NanoPi: ' && read -r router && [ -n "$router" ] && ssh "root@
 **На роутере по SSH.** Вставьте весь блок и нажмите Enter. Он скачает скрипт во временную память, сверит контрольную сумму SHA256 и проверит карту. Проверка не меняет разделы, не устанавливает пакеты и не перезагружает роутер.
 
 ```sh
-wget -O /tmp/expand.sh https://raw.githubusercontent.com/lastik9/openwrt-nanopi-sd-resize/v1.0.0/expand.sh &&
-echo '1412c5d9233efc83ea7c57328b5f0946d787e2e4c3fa611b107213eeb9877bd3  /tmp/expand.sh' | sha256sum -c - &&
+wget -O /tmp/expand.sh https://raw.githubusercontent.com/lastik9/openwrt-nanopi-sd-resize/v1.0.1/expand.sh &&
+echo 'aa855e8b5eae837462690e9fa3e06546e2ba6ca92c6f2f251dbc061fd76221c7  /tmp/expand.sh' | sha256sum -c - &&
 sh /tmp/expand.sh --check
 ```
 
