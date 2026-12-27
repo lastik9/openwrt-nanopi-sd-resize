@@ -1,5 +1,5 @@
 #!/bin/sh
-# openwrt-nanopi-sd-resize 1.0.6 | NanoPi R3S | BusyBox ash
+# openwrt-nanopi-sd-resize 1.0.7 | NanoPi R3S | BusyBox ash
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
 STATE=/root/.r3s-expand
@@ -63,15 +63,15 @@ boot_token() {
 checkpoint() {
     local token file line saved
     token=$(boot_token) || return 1
-    file=$(mktemp /root/r3s-handoff-106.XXXXXX) || return 1
+    file=$(mktemp /root/r3s-handoff-107.XXXXXX) || return 1
     line="$token $size $blocks $((size/8))"
     printf '%s\n' "$line" > "$file" && saved=$(cat "$file") &&
     [ "$saved" = "$line" ] || return 1
-    echo "Phase: handoff prepared (v1.0.6), ext4 $blocks -> $((size/8)) blocks"
+    echo "Phase: handoff prepared (v1.0.7), ext4 $blocks -> $((size/8)) blocks"
 }
 handoff_status() {
     local token file saved before capacity sectors
-    for file in /root/r3s-handoff-106.* /root/r3s-handoff-105.* /root/r3s-handoff-104.*; do
+    for file in /root/r3s-handoff-107.* /root/r3s-handoff-106.* /root/r3s-handoff-105.* /root/r3s-handoff-104.*; do
         [ -f "$file" ] && [ ! -L "$file" ] || continue
         token=$(boot_token) || die 'Cannot read current boot ID'
         read -r saved sectors before capacity < "$file" || die 'Unreadable handoff record'
@@ -481,18 +481,21 @@ space_ok() {
 confirm_yes() {
     local answer
     while :; do
-        printf '%s Type YES: ' "$1" || return 1
+        printf '%s\n%s\nВведите YES / Type YES: ' "$1" "$2" || return 1
         IFS= read -r answer || return 1
         case "$answer" in
             YES) return 0;;
             ''|[Nn]|[Nn][Oo]) return 1;;
-            *) echo 'Input not recognized. Switch to English and retype YES, or press Enter to cancel.' >&2;;
+            *)
+                echo 'Ответ не распознан. Переключитесь на английскую раскладку и введите YES заново. Для отмены нажмите Enter.' >&2
+                echo 'Input not recognized. Switch to English and retype YES, or press Enter to cancel.' >&2;;
         esac
     done
 }
 confirm_backup() {
+    echo 'Скрипт изменит данные на microSD, автоматически исправит ошибки ext4 и перезагрузит роутер. Повреждённые файлы могут быть потеряны.'
     echo 'This changes the SD card, auto-repairs ext4 and reboots. Damaged files can be lost.'
-    [ -t 0 ] || die 'Use an interactive SSH terminal'
+    [ -t 0 ] || die 'Используйте интерактивный терминал SSH / Use an interactive SSH terminal'
     (
         # Some SSH terminals erase only one byte of a multibyte character.
         # If stty lacks iutf8, require a clean new line on malformed input.
@@ -500,9 +503,11 @@ confirm_backup() {
            stty iutf8 2>/dev/null; then
             trap 'stty "$tty_mode" 2>/dev/null || exit 1' EXIT
         fi
-        confirm_yes 'Backup saved off the card and recovery possible?' &&
-        confirm_yes 'Expand the SD card and reboot now?'
-    ) || die cancelled
+        confirm_yes 'Резервная копия сохранена вне карты и вы сможете восстановить роутер?' \
+            'Backup saved off the card and recovery possible?' &&
+        confirm_yes 'Расширить доступное место на microSD и перезагрузить роутер?' \
+            'Expand the SD card and reboot now?'
+    ) || die 'Операция отменена / cancelled'
 }
 main() {
     [ "$#" -le 1 ] || die 'Expected a single mode'
