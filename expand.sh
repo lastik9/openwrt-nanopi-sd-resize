@@ -1,5 +1,5 @@
 #!/bin/sh
-# openwrt-nanopi-sd-resize 1.0.4 | NanoPi R3S | BusyBox ash
+# openwrt-nanopi-sd-resize 1.0.5 | NanoPi R3S | BusyBox ash
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
 STATE=/root/.r3s-expand
@@ -63,15 +63,15 @@ boot_token() {
 checkpoint() {
     local token file line saved
     token=$(boot_token) || return 1
-    file=$(mktemp /root/r3s-handoff-104.XXXXXX) || return 1
+    file=$(mktemp /root/r3s-handoff-105.XXXXXX) || return 1
     line="$token $size $blocks $((size/8))"
     printf '%s\n' "$line" > "$file" && saved=$(cat "$file") &&
     [ "$saved" = "$line" ] || return 1
-    echo "Phase: handoff prepared (v1.0.4), ext4 $blocks -> $((size/8)) blocks"
+    echo "Phase: handoff prepared (v1.0.5), ext4 $blocks -> $((size/8)) blocks"
 }
 handoff_status() {
     local token file saved before capacity sectors
-    for file in /root/r3s-handoff-104.*; do
+    for file in /root/r3s-handoff-105.* /root/r3s-handoff-104.*; do
         [ -f "$file" ] && [ ! -L "$file" ] || continue
         token=$(boot_token) || die 'Cannot read current boot ID'
         read -r saved sectors before capacity < "$file" || die 'Unreadable handoff record'
@@ -80,8 +80,31 @@ handoff_status() {
         if [ "$saved" = "$token" ]; then
             die 'Handoff prepared during this boot. Do not retry or disconnect power.'
         fi
-        echo "Phase: router restarted after v1.0.4 handoff preparation. Blocks: before $before, now $blocks, capacity $capacity."
+        echo "Phase: router restarted after handoff preparation. Blocks: before $before, now $blocks, capacity $capacity."
+        [ "$before" != "$blocks" ] || die 'No ext4 growth after handoff. Save diagnostics. Do not retry.'
     done
+}
+mbr_ok() {
+    [ "$(field "$drive" 510 2)" = 43605 ] &&
+    [ "$(field "$drive" 450 1)" = 131 ] && [ "$(field "$drive" 466 1)" = 131 ] &&
+    [ "$(field "$drive" 454 4)" = 65536 ] && [ "$(field "$drive" 458 4)" = 32768 ] &&
+    [ "$(field "$drive" 470 4)" = "$start" ] && [ "$(field "$drive" 474 4)" = "$1" ] &&
+    [ "$(read_hex "$drive" 478 32)" = 0000000000000000000000000000000000000000000000000000000000000000 ] ||
+        return 1
+    signature=$(field "$drive" 440 4) && [ "$signature" -ne 0 ]
+}
+node_matches() {
+    local node node_mm
+    [ -b "$1" ] && [ ! -L "$1" ] || return 1
+    node=$(ls -ln "$1") || return 1
+    node_mm=$(printf '%s\n' "$node" | awk '$1 ~ /^b/ {if ($5 ~ /^[0-9]+,[0-9]+$/) {sub(/,/,":",$5); print $5} else if ($5 ~ /^[0-9]+,$/ && $6 ~ /^[0-9]+$/) {sub(/,$/,"",$5); print $5 ":" $6}}') || return 1
+    [ -n "$node_mm" ] && [ "$node_mm" = "$2" ]
+}
+check_nodes() {
+    local disk_mm boot_mm
+    disk_mm=$(cat "$base/dev") && boot_mm=$(cat "$base/${disk}p1/dev") &&
+    node_matches "$drive" "$disk_mm" && node_matches "${drive}p1" "$boot_mm" &&
+    node_matches "$dev" "$mm" || die 'Device node does not match sysfs'
 }
 inspect() {
     local canonical
@@ -105,6 +128,7 @@ inspect() {
     value_is "$sys/partition" 2 && value_is "$base/device/type" SD &&
     value_is "$base/ro" 0 && value_is "$base/queue/logical_block_size" 512 ||
         die 'Unsupported storage'
+    check_nodes
     cid=$(cat "$base/device/cid") || die CID
     [ "${#cid}" = 32 ] && [ "$cid" != 00000000000000000000000000000000 ] &&
     echo "$cid" | grep -Eq '^[0-9a-f]{32}$' || die CID
@@ -114,12 +138,7 @@ inspect() {
     value_is "$base/${disk}p1/size" 32768 || die 'Unexpected boot partition or partition count'
     total=$(cat "$base/size") && start=$(cat "$sys/start") && size=$(cat "$sys/size") ||
         die 'Cannot read partition geometry'
-    [ "$(field "$drive" 510 2)" = 43605 ] &&
-    [ "$(field "$drive" 450 1)" = 131 ] && [ "$(field "$drive" 466 1)" = 131 ] &&
-    [ "$(field "$drive" 454 4)" = 65536 ] && [ "$(field "$drive" 458 4)" = 32768 ] &&
-    [ "$(field "$drive" 470 4)" = "$start" ] && [ "$(field "$drive" 474 4)" = "$size" ] &&
-    [ "$(read_hex "$drive" 478 32)" = 0000000000000000000000000000000000000000000000000000000000000000 ] ||
-        die 'Unexpected MBR or stale kernel geometry'
+    mbr_ok "$size" || die 'Unexpected MBR or stale kernel geometry'
     [ "$(field "$dev" 1080 2)" = 61267 ] && [ "$(field "$dev" 1048 4)" = 2 ] &&
     [ "$(field "$dev" 1056 4)" = 32768 ] && [ "$(field "$dev" 1360 4)" = 0 ] ||
         die 'Unexpected ext4 geometry'
@@ -127,14 +146,13 @@ inspect() {
     geometry || die 'Invalid capacity, partition or block count'
     raw_uuid=$(read_hex "$dev" 1128 16) && [ "$raw_uuid" != 00000000000000000000000000000000 ] ||
         die 'Missing ext4 UUID'
-    signature=$(field "$drive" 440 4) && [ "$signature" -ne 0 ] || die 'Missing MBR signature'
     sig=$(printf '%08x' "$signature") || die PARTUUID
     awk -v expected="root=partuuid=$sig-02" '{for(i=1;i<=NF;i++) if($i ~ /^root=/) {
         roots++; if(tolower($i)==expected) ok=1
     }} END {exit !(roots==1 && ok)}' /proc/cmdline || die 'PARTUUID changed. Check boot.scr before reboot.'
     echo "SD $drive | sectors $total | partition $dev | free tail $tailsec sectors"
     echo "EXT4: $blocks x 4096 bytes -> up to $target blocks"
-    [ "$mode" != --check ] || handoff_status
+    [ "$mode" = --resume ] || handoff_status
     if [ "$tailsec" -lt 2048 ] && fs_filled "$blocks" "$((size/8))"; then
         expanded=yes
         return 0
@@ -211,7 +229,7 @@ cleanup() {
             echo 'Temporary RAM root remains. Inspect the error before rebooting.' >&2
         fi
     fi
-    rm -f "$work/fw.gz" "$work/boot.bin" "$work/boot.txt" "$work/id" "$work/expected"
+    rm -f "$work/fw.gz" "$work/id" "$work/expected"
     rmdir "$work/boot" 2>/dev/null
     rmdir "$work" || echo 'Check private work directory' >&2
     return "$rc"
@@ -279,7 +297,7 @@ confirm_resume() {
 worker() {
     echo '#!/bin/sh' || return 1
     # Use the same completion rule before and after the reboot.
-    sed -n '/^fs_filled() {$/,/^}$/p' "$0" || return 1
+    sed -n '/^fs_filled() {$/,/^}$/p; /^node_matches() {$/,/^}$/p' "$0" || return 1
 cat <<'RAM'
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 sys=/sys/class/leds/red:power
@@ -344,9 +362,7 @@ offline() {
     require_value "$partition/start" 131072 || return 1
     # Match the actual device node to the major:minor checked in sysfs.
     detail="device node number"
-    node=$(ls -ln "$dev") || return 1
-    node_mm=$(printf '%s\n' "$node" | awk '$1 ~ /^b/ {if ($5 ~ /^[0-9]+,[0-9]+$/) {sub(/,/,":",$5); print $5} else if ($5 ~ /^[0-9]+,$/ && $6 ~ /^[0-9]+$/) {sub(/,$/,"",$5); print $5 ":" $6}}') || return 1
-    [ "$node_mm" = "$mm" ] || return 1
+    node_matches "$dev" "$mm" || return 1
     detail="partition holders"
     holders=$(ls -1 "$partition/holders") && [ -z "$holders" ] || return 1
     # A detached ext4 mount can remain active after a lazy unmount.
@@ -426,6 +442,7 @@ stage() {
     done
     echo "$disk $part $mm $cid $uuid $size $blocks $total" > /tmp/root/expand.info || die state
     worker > /tmp/root/expand.sh && grep -q '^fs_filled() {' /tmp/root/expand.sh &&
+    grep -q '^node_matches() {' /tmp/root/expand.sh &&
     sh -n /tmp/root/expand.sh && chroot /tmp/root /bin/sh -n /expand.sh || die worker
     validate
     # Keep a checked copy of the metadata and firmware in private RAM until handoff.
@@ -450,10 +467,8 @@ check_boot() {
     mount -t ext4 -o ro,noload "${drive}p1" "$work/boot" || die boot
     mounted=yes
     regular "$work/boot/boot.scr" &&
-    dd if="$work/boot/boot.scr" bs=1 skip=72 > "$work/boot.bin" 2>/dev/null &&
-    tr '\000' '\n' < "$work/boot.bin" > "$work/boot.txt" &&
-    grep -Fq 'part uuid ${devtype} ${devnum}:2 uuid' "$work/boot.txt" &&
-    grep -Fq 'root=PARTUUID=${uuid}' "$work/boot.txt" || die 'Dynamic U-Boot PARTUUID not confirmed'
+    echo "88264049d666c934f3784047d87404fe3eb40c8c60970ec3b18a333b9c4055fc  $work/boot/boot.scr" |
+        sha256sum -c - || die 'boot.scr differs from the official 25.12.7 EXT4 image'
     umount "$work/boot" || die umount
     mounted=no
 }
@@ -465,24 +480,29 @@ space_ok() {
 }
 confirm_backup() {
     echo 'This changes the SD card, auto-repairs ext4 and reboots. Damaged files can be lost.'
-    printf 'Backup saved off the card and recovery possible? Type BACKUP: '
-    read -r answer && [ "$answer" = BACKUP ] || die cancelled
-    printf 'Type EXPAND to proceed: '
-    read -r answer && [ "$answer" = EXPAND ] || die cancelled
+    [ -t 0 ] || die 'Use an interactive SSH terminal'
+    printf 'Backup saved off the card and recovery possible? Type YES: ' || die cancelled
+    IFS= read -r answer && [ "$answer" = YES ] || die cancelled
+    printf 'Expand the SD card and reboot now? Type YES: ' || die cancelled
+    IFS= read -r answer && [ "$answer" = YES ] || die cancelled
 }
 main() {
+    [ "$#" -le 1 ] || die 'Expected a single mode'
     mode=${1:---check}
     case "$mode" in
       --check|--expand|--resume) ;;
       *) die 'Usage: sh expand.sh [--check | --expand]';;
     esac
+    work=/tmp/r3s-expand.lock
     if [ "$mode" != --resume ]; then
+        for f in "$work" "$STATE" "$INIT" "$LINK"; do
+            absent "$f" || die "Expansion pending or incomplete ($f). Keep power connected. Do not retry."
+        done
         inspect
         if [ "$expanded" = yes ]; then echo 'Already expanded.'; return 0; fi
         [ "$mode" != --check ] || return 0
     fi
     [ "$(id -u)" = 0 ] && grep -q ' /tmp tmpfs ' /proc/mounts || die tmpfs
-    work=/tmp/r3s-expand.lock
     mkdir -m 700 "$work" || die 'Locked. Check running processes.'
     own_state=no own_init=no own_link=no own_ram=no committed=no mounted=no record=no
     phase=preflight
@@ -531,12 +551,15 @@ main() {
     if [ "$tailsec" -lt 2048 ]; then stage; return; fi
     check_boot
     resume_setup
+    check_nodes
+    value_is "$base/device/cid" "$cid" && mbr_ok "$size" &&
+    [ "$(printf '%08x' "$signature")" = "$sig" ] || die 'Card or MBR changed before partition growth'
     phase=partition
     echo 'Growing partition 2. First reboot follows.'
     parted -s "$drive" resizepart 2 100% || die 'parted failed. Inspect MBR before retry.'
     sync || die sync
     new=$(field "$drive" 474 4) && num "$new" &&
-    current_start=$(field "$drive" 470 4) && [ "$current_start" = "$start" ] &&
+    mbr_ok "$new" &&
     [ "$new" -gt "$size" ] && [ "$((total-start-new))" -ge 0 ] &&
     [ "$((total-start-new))" -lt 2048 ] || die 'Unexpected new geometry'
     [ -x "$LINK" ] && cmp "$work/expected" "$LINK" &&
