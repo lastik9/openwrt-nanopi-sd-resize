@@ -4,7 +4,7 @@
 
 After flashing OpenWrt, only a small part of the microSD is available for the system and packages. This script expands the partition on your NanoPi R3S / R3S-LTS. Leave the card in the router.
 
-**[Version v1.0.2](https://github.com/lastik9/openwrt-nanopi-sd-resize/releases/tag/v1.0.2)** · The new checks in v1.0.2 passed simulated tests. This version still needs a hardware trial on NanoPi.
+**[Pre-release v1.0.3](https://github.com/lastik9/openwrt-nanopi-sd-resize/releases/tag/v1.0.3)** · The new checks in v1.0.3 passed simulated tests. This version still needs a hardware trial on NanoPi.
 
 > [!WARNING]
 > The script changes the partition layout and automatically repairs filesystem errors. Damaged files may be lost. Save your data on your computer and keep a spare card handy for recovery.
@@ -31,6 +31,8 @@ Use the **official OpenWrt 25.12.7 EXT4** image for NanoPi R3S / R3S-LTS (`rockc
 | 16 GB | In the automated test of version 0.1.0, the script grew ext4 from 104 MiB to 3,873,152 blocks of 4096 bytes each. After boot, the filesystem state was `clean` and 14.5 GiB was available. |
 | 32 GB | A manual procedure on the R3S-LTS increased the size shown in LuCI from 98.3 MiB to 29.37 GiB. The automated script has not been tested on this card. |
 | Other capacities | The script calculates the size from the sector count. These cards have not been tested. |
+
+**If the partition already fills the card but LuCI still shows about 100 MiB**, start by [connecting over SSH](#ssh). Make sure the previous operation has ended. Keep the existing image. In step 4, look for `Plan: ext4 only. Partition table unchanged.` followed by `Layout supported`. The script skips partition changes. Expect one reboot in this mode.
 
 <a id="prepare"></a>
 ## 1. Prepare the router
@@ -79,8 +81,8 @@ A prompt like `root@OpenWrt:~#` means you are on the router. Keep this window op
 
 ```sh
 r3s_dir=$(mktemp -d /tmp/r3s-check.XXXXXX) &&
-wget -O "$r3s_dir/expand.sh" https://raw.githubusercontent.com/lastik9/openwrt-nanopi-sd-resize/v1.0.2/expand.sh &&
-echo "93909432229e49f0ff8412b9b38b0797af5dde72dc6a9af6f18ce0e1ca2e1410  $r3s_dir/expand.sh" | sha256sum -c - &&
+wget -O "$r3s_dir/expand.sh" https://raw.githubusercontent.com/lastik9/openwrt-nanopi-sd-resize/v1.0.3/expand.sh &&
+echo "46f0603d9402341c0f00ac5c63518bedaf49797b739197201e837341cba923a8  $r3s_dir/expand.sh" | sha256sum -c - &&
 sh "$r3s_dir/expand.sh" --check
 ```
 
@@ -101,13 +103,15 @@ The line `expand.sh: OK` confirms only the checksum. Wait for `Layout supported`
 
 ```sh
 [ -n "$r3s_dir" ] &&
-echo "93909432229e49f0ff8412b9b38b0797af5dde72dc6a9af6f18ce0e1ca2e1410  $r3s_dir/expand.sh" | sha256sum -c - &&
+echo "46f0603d9402341c0f00ac5c63518bedaf49797b739197201e837341cba923a8  $r3s_dir/expand.sh" | sha256sum -c - &&
 sh "$r3s_dir/expand.sh" --expand
 ```
 
 1. At `Type BACKUP`, check that your backup is on the computer and you can restore the router. Type `BACKUP` and press Enter. When you see `Type EXPAND to proceed`, type `EXPAND` and press Enter. To cancel at either prompt, leave the answer blank and press Enter.
 2. The script installs tools and downloads an OpenWrt image for validation. If you see `STOP`, save the error and go to [troubleshooting](#recovery).
 3. **Keep the power connected.** SSH will disconnect. A freshly flashed card normally requires two reboots. The network may briefly return after the first one. Wait for the second boot to finish. If the partition already filled the card, only one reboot is needed.
+
+**If you see `RAM handoff unconfirmed`**, OpenWrt did not confirm the request. The router may already be switching to RAM. Keep the power on. Do not reboot manually or retry. Save the message and the `ubus` status. If SSH stays available, run only the [diagnostic commands](#recovery).
 
 <a id="result"></a>
 ## 6. Check the result
@@ -132,6 +136,8 @@ The `Size` column shows total space and `Available` shows free space. On the 16 
 
 If the size is still around 100 MiB, [check the log](#recovery).
 
+**Optional test.** After boot, repeat only [step 4](#check). The line `Phase: router restarted` means the router rebooted after preparing the RAM handoff. Compare the previous and current block counts. `Already expanded` confirms the size. If the count did not grow, save the output and see [troubleshooting](#recovery).
+
 <a id="recovery"></a>
 ## Troubleshooting and recovery
 
@@ -143,7 +149,7 @@ If the size is still around 100 MiB, [check the log](#recovery).
 ```sh
 df -h /
 cat /proc/partitions
-for log in /tmp/r3s-expand-log.* /root/r3s-error.*; do
+for log in /tmp/r3s-expand.lock/handoff.log /tmp/r3s-expand-log.* /root/r3s-error.*; do
     if [ -f "$log" ] && [ ! -L "$log" ]; then
         grep -E '^(STOP:|Phase:|Reason:)' "$log"
     fi

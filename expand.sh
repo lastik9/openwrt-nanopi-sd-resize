@@ -1,5 +1,5 @@
 #!/bin/sh
-# openwrt-nanopi-sd-resize 1.0.2 | NanoPi R3S | BusyBox ash
+# openwrt-nanopi-sd-resize 1.0.3 | NanoPi R3S | BusyBox ash
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
 STATE=/root/.r3s-expand
@@ -50,6 +50,38 @@ geometry() {
 value_is() {
     local value
     value=$(cat "$1") && [ "$value" = "$2" ]
+}
+# Leave a pre-dispatch checkpoint on the still-mounted root. Never write to
+# that filesystem from stage2. A later boot does not prove that resize succeeded.
+boot_token() {
+    local token
+    token=$(cat /proc/sys/kernel/random/boot_id) || return 1
+    [ "${#token}" = 36 ] && printf '%s\n' "$token" |
+        grep -Eq '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' || return 1
+    printf '%s\n' "$token"
+}
+checkpoint() {
+    local token file line saved
+    token=$(boot_token) || return 1
+    file=$(mktemp /root/r3s-handoff-103.XXXXXX) || return 1
+    line="$token $size $blocks $((size/8))"
+    printf '%s\n' "$line" > "$file" && saved=$(cat "$file") &&
+    [ "$saved" = "$line" ] || return 1
+    echo "Phase: handoff prepared (v1.0.3), ext4 $blocks -> $((size/8)) blocks"
+}
+handoff_status() {
+    local token file saved before capacity sectors
+    for file in /root/r3s-handoff-103.*; do
+        [ -f "$file" ] && [ ! -L "$file" ] || continue
+        token=$(boot_token) || die 'Cannot read current boot ID'
+        read -r saved sectors before capacity < "$file" || die 'Unreadable handoff record'
+        [ "$sectors" = "$size" ] && [ "$capacity" = "$((size/8))" ] || continue
+        case "$before" in 26624|32768) ;; *) continue;; esac
+        if [ "$saved" = "$token" ]; then
+            die 'Handoff prepared during this boot. Do not retry or disconnect power.'
+        fi
+        echo "Phase: router restarted after v1.0.3 handoff preparation. Blocks: before $before, now $blocks, capacity $capacity."
+    done
 }
 inspect() {
     local canonical
@@ -102,12 +134,18 @@ inspect() {
     }} END {exit !(roots==1 && ok)}' /proc/cmdline || die 'PARTUUID changed. Check boot.scr before reboot.'
     echo "SD $drive | sectors $total | partition $dev | free tail $tailsec sectors"
     echo "EXT4: $blocks x 4096 bytes -> up to $target blocks"
+    [ "$mode" != --check ] || handoff_status
     if [ "$tailsec" -lt 2048 ] && fs_filled "$blocks" "$((size/8))"; then
         expanded=yes
         return 0
     fi
     case "$blocks" in 26624|32768) ;; *) die 'Not a fresh 104/128 MiB filesystem';; esac
     [ "$size" = 212992 ] || [ "$tailsec" -lt 2048 ] || die 'Unexpected partial layout'
+    if [ "$tailsec" -lt 2048 ]; then
+        echo 'Plan: ext4 only. Partition table unchanged.'
+    else
+        echo 'Plan: grow partition 2, then ext4.'
+    fi
     echo 'Layout supported. Expansion requires offline ext4 maintenance.'
 }
 identity() {
@@ -293,6 +331,7 @@ require_value() {
     value=$(cat "$1") && [ "$value" = "$2" ]
 }
 offline() {
+    detail="device identity or geometry"
     [ -b "$dev" ] && [ ! -L "$dev" ] &&
     require_value "$base/device/type" SD &&
     require_value "$base/device/cid" "$cid" &&
@@ -304,17 +343,21 @@ offline() {
     require_value "$partition/size" "$size" &&
     require_value "$partition/start" 131072 || return 1
     # Match the actual device node to the major:minor checked in sysfs.
+    detail="device node number"
     node=$(ls -ln "$dev") || return 1
-    node_mm=$(printf '%s\n' "$node" | awk '$1 ~ /^b/ {sub(/,$/,"",$5); print $5 ":" $6}') || return 1
+    node_mm=$(printf '%s\n' "$node" | awk '$1 ~ /^b/ {if ($5 ~ /^[0-9]+,[0-9]+$/) {sub(/,/,":",$5); print $5} else if ($5 ~ /^[0-9]+,$/ && $6 ~ /^[0-9]+$/) {sub(/,$/,"",$5); print $5 ":" $6}}') || return 1
     [ "$node_mm" = "$mm" ] || return 1
+    detail="partition holders"
     holders=$(ls -1 "$partition/holders") && [ -z "$holders" ] || return 1
     # A detached ext4 mount can remain active after a lazy unmount.
+    detail="ext4 still active or sysfs unavailable"
     [ -d /sys/fs/ext4/features ] || return 1
     active=$(ls -1 /sys/fs/ext4) || return 1
     printf '%s\n' "$active" | awk -v p="$part" '
         $0 == "features" {found=1}
         $0 == p {busy=1}
         END {exit (!found || busy)}' || return 1
+    detail="RAM root or mountinfo"
     mounts=$(cat /proc/self/mountinfo) || return 1
     printf '%s\n' "$mounts" | awk -v d="$mm" '
         NF < 10 || $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ ||
@@ -338,7 +381,7 @@ metadata() {
     esac
 }
 guard() {
-    offline || finish fail "$1: busy filesystem, unexpected device or read error"
+    offline || finish fail "$1: $detail"
     metadata "$2" || finish fail "$1: invalid ext4 identity or geometry"
 }
 repair() {
@@ -387,13 +430,20 @@ stage() {
     validate
     # Keep a checked copy of the metadata and firmware in private RAM until handoff.
     phase=handoff
+    checkpoint || die 'Cannot save handoff checkpoint'
     release_state || die 'Cannot retire continuation'
     echo 'Going offline. Do not disconnect power.'
     sync || die sync
-    # procd can terminate this caller as soon as the handoff is accepted.
+    # Once dispatched, loss of a ubus reply does not prove rejection.
+    # stage2 may already need the RAM tree and image. Never clean up or retry here.
     committed=yes
     ubus call system sysupgrade "{\"prefix\":\"/tmp/root\",\"path\":\"$img\",\"command\":\"/bin/sh /expand.sh\"}" ||
-        { committed=no; die 'RAM handoff failed'; }
+        {
+            status=$?
+            reason="RAM handoff unconfirmed (ubus status $status). Keep power connected. Do not retry."
+            printf 'STOP: %s\n' "$reason" > "$work/handoff.log"
+            die "$reason"
+        }
 }
 check_boot() {
     mkdir "$work/boot" || die 'Boot directory'
