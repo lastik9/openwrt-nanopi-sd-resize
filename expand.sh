@@ -1,5 +1,5 @@
 #!/bin/sh
-# openwrt-nanopi-sd-resize 1.0.3 | NanoPi R3S | BusyBox ash
+# openwrt-nanopi-sd-resize 1.0.4 | NanoPi R3S | BusyBox ash
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
 STATE=/root/.r3s-expand
@@ -63,15 +63,15 @@ boot_token() {
 checkpoint() {
     local token file line saved
     token=$(boot_token) || return 1
-    file=$(mktemp /root/r3s-handoff-103.XXXXXX) || return 1
+    file=$(mktemp /root/r3s-handoff-104.XXXXXX) || return 1
     line="$token $size $blocks $((size/8))"
     printf '%s\n' "$line" > "$file" && saved=$(cat "$file") &&
     [ "$saved" = "$line" ] || return 1
-    echo "Phase: handoff prepared (v1.0.3), ext4 $blocks -> $((size/8)) blocks"
+    echo "Phase: handoff prepared (v1.0.4), ext4 $blocks -> $((size/8)) blocks"
 }
 handoff_status() {
     local token file saved before capacity sectors
-    for file in /root/r3s-handoff-103.*; do
+    for file in /root/r3s-handoff-104.*; do
         [ -f "$file" ] && [ ! -L "$file" ] || continue
         token=$(boot_token) || die 'Cannot read current boot ID'
         read -r saved sectors before capacity < "$file" || die 'Unreadable handoff record'
@@ -80,7 +80,7 @@ handoff_status() {
         if [ "$saved" = "$token" ]; then
             die 'Handoff prepared during this boot. Do not retry or disconnect power.'
         fi
-        echo "Phase: router restarted after v1.0.3 handoff preparation. Blocks: before $before, now $blocks, capacity $capacity."
+        echo "Phase: router restarted after v1.0.4 handoff preparation. Blocks: before $before, now $blocks, capacity $capacity."
     done
 }
 inspect() {

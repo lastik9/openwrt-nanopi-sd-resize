@@ -4,7 +4,7 @@
 
 After flashing OpenWrt, only a small part of the microSD is available for the system and packages. This script expands the partition on your NanoPi R3S / R3S-LTS. Leave the card in the router.
 
-**[Pre-release v1.0.3](https://github.com/lastik9/openwrt-nanopi-sd-resize/releases/tag/v1.0.3)** · The new checks in v1.0.3 passed simulated tests. This version still needs a hardware trial on NanoPi.
+**[Stable release v1.0.4](https://github.com/lastik9/openwrt-nanopi-sd-resize/releases/tag/v1.0.4)**
 
 > [!WARNING]
 > The script changes the partition layout and automatically repairs filesystem errors. Damaged files may be lost. Save your data on your computer and keep a spare card handy for recovery.
@@ -28,7 +28,7 @@ Use the **official OpenWrt 25.12.7 EXT4** image for NanoPi R3S / R3S-LTS (`rockc
 
 | Card | Test results |
 |---|---|
-| 16 GB | In the automated test of version 0.1.0, the script grew ext4 from 104 MiB to 3,873,152 blocks of 4096 bytes each. After boot, the filesystem state was `clean` and 14.5 GiB was available. |
+| 16 GB | On a freshly flashed card, a single run of v1.0.3 expanded partition 2 and grew ext4 from 26,624 to 3,873,152 blocks of 4096 bytes each. The root filesystem reached 14.6 GiB with 14.5 GiB free. The expansion logic is unchanged in v1.0.4. |
 | 32 GB | A manual procedure on the R3S-LTS increased the size shown in LuCI from 98.3 MiB to 29.37 GiB. The automated script has not been tested on this card. |
 | Other capacities | The script calculates the size from the sector count. These cards have not been tested. |
 
@@ -81,12 +81,12 @@ A prompt like `root@OpenWrt:~#` means you are on the router. Keep this window op
 
 ```sh
 r3s_dir=$(mktemp -d /tmp/r3s-check.XXXXXX) &&
-wget -O "$r3s_dir/expand.sh" https://raw.githubusercontent.com/lastik9/openwrt-nanopi-sd-resize/v1.0.3/expand.sh &&
-echo "46f0603d9402341c0f00ac5c63518bedaf49797b739197201e837341cba923a8  $r3s_dir/expand.sh" | sha256sum -c - &&
+wget -O "$r3s_dir/expand.sh" https://raw.githubusercontent.com/lastik9/openwrt-nanopi-sd-resize/v1.0.4/expand.sh &&
+echo "2d7afbaa69bcf9064028115e7258da2497d64d8efe675718aa43a524b334057e  $r3s_dir/expand.sh" | sha256sum -c - &&
 sh "$r3s_dir/expand.sh" --check
 ```
 
-Read the last line.
+On a freshly flashed card, expect `Plan: grow partition 2, then ext4.` If the plan differs, stop and save the output. Check the last line.
 
 | Message | What to do |
 |---|---|
@@ -99,17 +99,17 @@ The line `expand.sh: OK` confirms only the checksum. Wait for `Layout supported`
 <a id="run"></a>
 ## 5. Expand the filesystem
 
-**In the same SSH window**, run this command after you see `Layout supported`. If you closed the terminal, reconnected or rebooted the router, repeat [step 4](#check) first.
+**In the same SSH window**, run this command after you see `Layout supported`. If you closed the terminal before starting expansion, reconnected or rebooted the router, repeat [step 4](#check) first.
 
 ```sh
 [ -n "$r3s_dir" ] &&
-echo "46f0603d9402341c0f00ac5c63518bedaf49797b739197201e837341cba923a8  $r3s_dir/expand.sh" | sha256sum -c - &&
+echo "2d7afbaa69bcf9064028115e7258da2497d64d8efe675718aa43a524b334057e  $r3s_dir/expand.sh" | sha256sum -c - &&
 sh "$r3s_dir/expand.sh" --expand
 ```
 
 1. At `Type BACKUP`, check that your backup is on the computer and you can restore the router. Type `BACKUP` and press Enter. When you see `Type EXPAND to proceed`, type `EXPAND` and press Enter. To cancel at either prompt, leave the answer blank and press Enter.
 2. The script installs tools and downloads an OpenWrt image for validation. If you see `STOP`, save the error and go to [troubleshooting](#recovery).
-3. **Keep the power connected.** SSH will disconnect. A freshly flashed card normally requires two reboots. The network may briefly return after the first one. Wait for the second boot to finish. If the partition already filled the card, only one reboot is needed.
+3. **Keep the power connected.** SSH will disconnect. A freshly flashed card normally requires two reboots. The network may briefly return after the first one. The script waits 20 seconds and continues automatically. After SSH disconnects, wait about five minutes and go to step 6. Do not repeat step 5. If the router is still unreachable, give it more time. If the partition already filled the card, only one reboot is needed.
 
 **If you see `RAM handoff unconfirmed`**, OpenWrt did not confirm the request. The router may already be switching to RAM. Keep the power on. Do not reboot manually or retry. Save the message and the `ubus` status. If SSH stays available, run only the [diagnostic commands](#recovery).
 
@@ -149,6 +149,9 @@ If the size is still around 100 MiB, [check the log](#recovery).
 ```sh
 df -h /
 cat /proc/partitions
+for f in /root/.r3s-expand /etc/init.d/r3s-expand /etc/rc.d/S99r3s-expand /tmp/r3s-expand.lock; do
+    if [ -e "$f" ] || [ -L "$f" ]; then echo "PRESENT: $f"; fi
+done
 for log in /tmp/r3s-expand.lock/handoff.log /tmp/r3s-expand-log.* /root/r3s-error.*; do
     if [ -f "$log" ] && [ ! -L "$log" ]; then
         grep -E '^(STOP:|Phase:|Reason:)' "$log"
@@ -156,7 +159,7 @@ for log in /tmp/r3s-expand.lock/handoff.log /tmp/r3s-expand-log.* /root/r3s-erro
 done
 ```
 
-Save the output. Logs in `/tmp` disappear on reboot. Some failures leave a short report in `/root/r3s-error.*`. Keep the full file private because it may contain card identifiers. Errors in the final RAM stage go to the system console and may not persist. If you see `Already exists` or a card identity error, save the messages and leave the state files in place for diagnosis. Do not retry until you understand the cause. Never invoke `--resume` manually or repair a mounted filesystem.
+Save the output. If you see `PRESENT`, leave the listed files in place. Logs in `/tmp` disappear on reboot. Some failures leave a short report in `/root/r3s-error.*`. Keep the full file private because it may contain card identifiers. Errors in the final RAM stage go to the system console and may not persist. If you see `Already exists` or a card identity error, save the messages and leave the state files in place for diagnosis. Do not retry until you understand the cause. Never invoke `--resume` manually or repair a mounted filesystem.
 
 **Router will not boot.** Keep the affected card intact. Flash the same image to a spare card using [step 1](#prepare). In LuCI, open **System → Backup / Flash Firmware → Upload archive…**. Select the archive from step 2 and confirm the restore.
 
