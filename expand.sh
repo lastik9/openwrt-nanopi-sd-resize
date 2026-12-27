@@ -1,5 +1,5 @@
 #!/bin/sh
-# openwrt-nanopi-sd-resize 1.0.7 | NanoPi R3S | BusyBox ash
+# openwrt-nanopi-sd-resize 1.0.8 | NanoPi R3S | BusyBox ash
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
 STATE=/root/.r3s-expand
@@ -63,15 +63,15 @@ boot_token() {
 checkpoint() {
     local token file line saved
     token=$(boot_token) || return 1
-    file=$(mktemp /root/r3s-handoff-107.XXXXXX) || return 1
+    file=$(mktemp /root/r3s-handoff-108.XXXXXX) || return 1
     line="$token $size $blocks $((size/8))"
     printf '%s\n' "$line" > "$file" && saved=$(cat "$file") &&
     [ "$saved" = "$line" ] || return 1
-    echo "Phase: handoff prepared (v1.0.7), ext4 $blocks -> $((size/8)) blocks"
+    echo "Phase: handoff prepared (v1.0.8), ext4 $blocks -> $((size/8)) blocks"
 }
 handoff_status() {
     local token file saved before capacity sectors
-    for file in /root/r3s-handoff-107.* /root/r3s-handoff-106.* /root/r3s-handoff-105.* /root/r3s-handoff-104.*; do
+    for file in /root/r3s-handoff-108.* /root/r3s-handoff-107.* /root/r3s-handoff-106.* /root/r3s-handoff-105.* /root/r3s-handoff-104.*; do
         [ -f "$file" ] && [ ! -L "$file" ] || continue
         token=$(boot_token) || die 'Cannot read current boot ID'
         read -r saved sectors before capacity < "$file" || die 'Unreadable handoff record'
@@ -481,14 +481,17 @@ space_ok() {
 confirm_yes() {
     local answer
     while :; do
-        printf '%s\n%s\nВведите YES / Type YES: ' "$1" "$2" || return 1
+        printf '%s\n' "$1" "$2" \
+            'YES — продолжить, NO или Enter — отменить.' \
+            'YES to continue, NO or Enter to cancel.' || return 1
+        printf 'Ответ / Answer: ' || return 1
         IFS= read -r answer || return 1
         case "$answer" in
             YES) return 0;;
             ''|[Nn]|[Nn][Oo]) return 1;;
             *)
-                echo 'Ответ не распознан. Переключитесь на английскую раскладку и введите YES заново. Для отмены нажмите Enter.' >&2
-                echo 'Input not recognized. Switch to English and retype YES, or press Enter to cancel.' >&2;;
+                echo 'Ответ не распознан. Переключитесь на английскую раскладку и повторите ввод.' >&2
+                echo 'Input not recognized. Switch to English and try again.' >&2;;
         esac
     done
 }
