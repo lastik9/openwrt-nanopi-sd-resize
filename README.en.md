@@ -4,7 +4,7 @@
 
 After flashing OpenWrt, only a small part of the microSD is available for the system and packages. This script expands the partition on your NanoPi R3S / R3S-LTS. Leave the card in the router.
 
-**[Stable release v1.0.8](https://github.com/lastik9/openwrt-nanopi-sd-resize/releases/tag/v1.0.8)**
+**[Stable release v1.0.9](https://github.com/lastik9/openwrt-nanopi-sd-resize/releases/tag/v1.0.9)**
 
 > [!WARNING]
 > The script changes the partition layout and automatically repairs filesystem errors. Damaged files may be lost. Save your data on your computer and keep a spare card handy for recovery.
@@ -32,7 +32,7 @@ Use the **official OpenWrt 25.12.7 EXT4** image for NanoPi R3S / R3S-LTS (`rockc
 | 32 GB | A single v1.0.4 run on a freshly flashed card grew partition 2 and ext4 from 26,624 to 7,798,784 filesystem blocks of 4096 bytes each. The root filesystem reached 29.4 GiB with 29.3 GiB free. |
 | Other capacities | The script calculates the size from the sector count. These cards have not been tested. |
 
-The full automatic process also succeeded on 16 GB with v1.0.6. In v1.0.8 the confirmation prompts were tested locally. Partition growth requires the original `boot.scr` from this image.
+The full automatic process also succeeded on 16 GB with v1.0.6. In v1.0.9 the confirmation prompts were tested locally. Partition growth requires the original `boot.scr` from this image.
 
 **If the partition already fills the card but LuCI still shows about 100 MiB**, start by [connecting over SSH](#ssh). Make sure the previous operation has ended. Keep the existing image. In step 4, look for `Plan: ext4 only. Partition table unchanged.` followed by `Layout supported`. The script skips partition changes. Expect one reboot in this mode.
 
@@ -83,8 +83,8 @@ A prompt like `root@OpenWrt:~#` means you are on the router. Keep this window op
 
 ```sh
 r3s_dir=$(mktemp -d /tmp/r3s-check.XXXXXX) &&
-wget -O "$r3s_dir/expand.sh" https://raw.githubusercontent.com/lastik9/openwrt-nanopi-sd-resize/v1.0.8/expand.sh &&
-echo "49067f7743d31079d82aa8b8c4841a908c5d08e943bc95f791ea8e9db556b188  $r3s_dir/expand.sh" | sha256sum -c - &&
+wget -O "$r3s_dir/expand.sh" https://raw.githubusercontent.com/lastik9/openwrt-nanopi-sd-resize/v1.0.9/expand.sh &&
+echo "dcff97c6058c5d0e9f303fac80411696021eed1c367b1c1c3828880d70f4dab1  $r3s_dir/expand.sh" | sha256sum -c - &&
 sh "$r3s_dir/expand.sh" --check
 ```
 
@@ -105,11 +105,15 @@ The line `expand.sh: OK` confirms only the checksum. Wait for `Layout supported`
 
 ```sh
 [ -n "$r3s_dir" ] &&
-echo "49067f7743d31079d82aa8b8c4841a908c5d08e943bc95f791ea8e9db556b188  $r3s_dir/expand.sh" | sha256sum -c - &&
+echo "dcff97c6058c5d0e9f303fac80411696021eed1c367b1c1c3828880d70f4dab1  $r3s_dir/expand.sh" | sha256sum -c - &&
 sh "$r3s_dir/expand.sh" --expand
 ```
 
-1. Each SSH question appears in Russian and English. Answer once per question. Each prompt shows `YES to continue, NO or Enter to cancel.` At the first prompt, confirm that you have an external backup and can restore the router. Type `YES` and press Enter. Wait for the expansion and reboot question, then type `YES` again and press Enter. Use uppercase English letters without spaces. If the question repeats, retype your answer. Press Enter on an empty line or type `NO` to cancel.
+1. Both SSH prompts appear in Russian and English. Type your answer once at `> Ответ / Answer:`.
+   - **[1/2] Backup.** Confirm that you have an external backup and can restore the router. Type `YES` and press Enter.
+   - **[2/2] Expansion.** To expand the card and reboot, type `YES` again and press Enter.
+
+   The terminal highlights `YES` in green and `NO` and `Enter` in yellow when color is enabled. Use uppercase English letters without spaces. If the question repeats, retype your answer. To cancel either step, type `NO` or press Enter on an empty line.
 2. The script installs tools and downloads an OpenWrt image for validation. If you see `STOP`, save the error and go to [troubleshooting](#recovery).
 3. **Keep the power connected.** SSH will disconnect. A freshly flashed card normally requires two reboots. The network may briefly return after the first one. The script waits 20 seconds and continues automatically. After SSH disconnects, wait about five minutes and go to step 6. Do not repeat step 5. If the router is still unreachable, give it more time. If the partition already filled the card, only one reboot is needed.
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# openwrt-nanopi-sd-resize 1.0.8 | NanoPi R3S | BusyBox ash
+# openwrt-nanopi-sd-resize 1.0.9 | NanoPi R3S | BusyBox ash
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
 STATE=/root/.r3s-expand
@@ -63,15 +63,15 @@ boot_token() {
 checkpoint() {
     local token file line saved
     token=$(boot_token) || return 1
-    file=$(mktemp /root/r3s-handoff-108.XXXXXX) || return 1
+    file=$(mktemp /root/r3s-handoff-109.XXXXXX) || return 1
     line="$token $size $blocks $((size/8))"
     printf '%s\n' "$line" > "$file" && saved=$(cat "$file") &&
     [ "$saved" = "$line" ] || return 1
-    echo "Phase: handoff prepared (v1.0.8), ext4 $blocks -> $((size/8)) blocks"
+    echo "Phase: handoff prepared (v1.0.9), ext4 $blocks -> $((size/8)) blocks"
 }
 handoff_status() {
     local token file saved before capacity sectors
-    for file in /root/r3s-handoff-108.* /root/r3s-handoff-107.* /root/r3s-handoff-106.* /root/r3s-handoff-105.* /root/r3s-handoff-104.*; do
+    for file in /root/r3s-handoff-109.* /root/r3s-handoff-108.* /root/r3s-handoff-107.* /root/r3s-handoff-106.* /root/r3s-handoff-105.* /root/r3s-handoff-104.*; do
         [ -f "$file" ] && [ ! -L "$file" ] || continue
         token=$(boot_token) || die 'Cannot read current boot ID'
         read -r saved sectors before capacity < "$file" || die 'Unreadable handoff record'
@@ -481,23 +481,41 @@ space_ok() {
 confirm_yes() {
     local answer
     while :; do
-        printf '%s\n' "$1" "$2" \
-            'YES — продолжить, NO или Enter — отменить.' \
-            'YES to continue, NO or Enter to cancel.' || return 1
-        printf 'Ответ / Answer: ' || return 1
+        printf '\n%s\n  %s%s%s\n%s\n\n' "$rule" "$bold" "$1" "$reset" "$rule" &&
+        printf '  %s\n  %s\n\n' "$2" "$3" &&
+        printf '  %sYES%s       Продолжить / Continue\n' "$green" "$reset" &&
+        printf '  %sNO%s        Отменить / Cancel\n' "$yellow" "$reset" &&
+        printf '  %sEnter%s     Отменить / Cancel\n\n' "$yellow" "$reset" &&
+        printf '  %s> Ответ / Answer%s: ' "$bold" "$reset" || return 1
         IFS= read -r answer || return 1
         case "$answer" in
-            YES) return 0;;
+            YES) printf '\n'; return 0;;
             ''|[Nn]|[Nn][Oo]) return 1;;
             *)
-                echo 'Ответ не распознан. Переключитесь на английскую раскладку и повторите ввод.' >&2
-                echo 'Input not recognized. Switch to English and try again.' >&2;;
+                printf '\n  %s\n  %s\n' 'Ответ не распознан. Повторите ввод на английской раскладке.' \
+                    'Input not recognized. Switch to English and try again.' >&2;;
         esac
     done
 }
 confirm_backup() {
-    echo 'Скрипт изменит данные на microSD, автоматически исправит ошибки ext4 и перезагрузит роутер. Повреждённые файлы могут быть потеряны.'
-    echo 'This changes the SD card, auto-repairs ext4 and reboots. Damaged files can be lost.'
+    local rule bold green yellow reset
+    rule='------------------------------------------------------------'
+    bold= green= yellow= reset=
+    if [ -t 1 ] && [ -z "$NO_COLOR" ]; then
+        case "$TERM" in
+            xterm*|screen*|tmux*|linux|vt100|ansi*|rxvt*)
+                bold=$(printf '\033[1m')
+                green=$(printf '\033[1;32m')
+                yellow=$(printf '\033[1;33m')
+                reset=$(printf '\033[0m');;
+        esac
+    fi
+    printf '\n%s\n  %s%s%s\n\n' "$rule" "$yellow" 'ВНИМАНИЕ / WARNING' "$reset"
+    printf '  %s\n' 'Скрипт изменит данные на microSD, автоматически исправит' \
+        'ошибки ext4 и перезагрузит роутер. Повреждённые файлы' \
+        'могут быть потеряны.'
+    printf '\n  %s\n  %s\n' 'The script changes the microSD, repairs ext4 automatically' \
+        'and reboots the router. Damaged files may be lost.'
     [ -t 0 ] || die 'Используйте интерактивный терминал SSH / Use an interactive SSH terminal'
     (
         # Some SSH terminals erase only one byte of a multibyte character.
@@ -506,9 +524,11 @@ confirm_backup() {
            stty iutf8 2>/dev/null; then
             trap 'stty "$tty_mode" 2>/dev/null || exit 1' EXIT
         fi
-        confirm_yes 'Резервная копия сохранена вне карты и вы сможете восстановить роутер?' \
+        confirm_yes '[1/2] Резервная копия / Backup' \
+            'Копия сохранена вне карты и роутер можно восстановить?' \
             'Backup saved off the card and recovery possible?' &&
-        confirm_yes 'Расширить доступное место на microSD и перезагрузить роутер?' \
+        confirm_yes '[2/2] Расширение / Expansion' \
+            'Расширить microSD и перезагрузить роутер?' \
             'Expand the SD card and reboot now?'
     ) || die 'Операция отменена / cancelled'
 }
