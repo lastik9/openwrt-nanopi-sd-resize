@@ -4,7 +4,7 @@
 
 After flashing OpenWrt, only a small part of the microSD is available for the system and packages. This script expands the partition on your NanoPi R3S / R3S-LTS. Leave the card in the router.
 
-**[Stable release v1.0.5](https://github.com/lastik9/openwrt-nanopi-sd-resize/releases/tag/v1.0.5)**
+**[Stable release v1.0.6](https://github.com/lastik9/openwrt-nanopi-sd-resize/releases/tag/v1.0.6)**
 
 > [!WARNING]
 > The script changes the partition layout and automatically repairs filesystem errors. Damaged files may be lost. Save your data on your computer and keep a spare card handy for recovery.
@@ -32,7 +32,7 @@ Use the **official OpenWrt 25.12.7 EXT4** image for NanoPi R3S / R3S-LTS (`rockc
 | 32 GB | A single v1.0.4 run on a freshly flashed card grew partition 2 and ext4 from 26,624 to 7,798,784 filesystem blocks of 4096 bytes each. The root filesystem reached 29.4 GiB with 29.3 GiB free. |
 | Other capacities | The script calculates the size from the sector count. These cards have not been tested. |
 
-v1.0.5 passed local simulations and checks against the official image. A hardware run is pending. Before changing the partition table, the script requires the original `boot.scr` from this image.
+v1.0.6 passed local simulations and checks against the official image. A hardware run is pending. Before changing the partition table, the script requires the original `boot.scr` from this image.
 
 **If the partition already fills the card but LuCI still shows about 100 MiB**, start by [connecting over SSH](#ssh). Make sure the previous operation has ended. Keep the existing image. In step 4, look for `Plan: ext4 only. Partition table unchanged.` followed by `Layout supported`. The script skips partition changes. Expect one reboot in this mode.
 
@@ -83,8 +83,8 @@ A prompt like `root@OpenWrt:~#` means you are on the router. Keep this window op
 
 ```sh
 r3s_dir=$(mktemp -d /tmp/r3s-check.XXXXXX) &&
-wget -O "$r3s_dir/expand.sh" https://raw.githubusercontent.com/lastik9/openwrt-nanopi-sd-resize/v1.0.5/expand.sh &&
-echo "4c168b4c11220810cd400f4e86c463d54d2d14b630236dddb043b572c47c2474  $r3s_dir/expand.sh" | sha256sum -c - &&
+wget -O "$r3s_dir/expand.sh" https://raw.githubusercontent.com/lastik9/openwrt-nanopi-sd-resize/v1.0.6/expand.sh &&
+echo "8ab4d0f70f55948b58a5798edb266854e6424a969b3af25d5ff707202e9405a6  $r3s_dir/expand.sh" | sha256sum -c - &&
 sh "$r3s_dir/expand.sh" --check
 ```
 
@@ -105,11 +105,11 @@ The line `expand.sh: OK` confirms only the checksum. Wait for `Layout supported`
 
 ```sh
 [ -n "$r3s_dir" ] &&
-echo "4c168b4c11220810cd400f4e86c463d54d2d14b630236dddb043b572c47c2474  $r3s_dir/expand.sh" | sha256sum -c - &&
+echo "8ab4d0f70f55948b58a5798edb266854e6424a969b3af25d5ff707202e9405a6  $r3s_dir/expand.sh" | sha256sum -c - &&
 sh "$r3s_dir/expand.sh" --expand
 ```
 
-1. Use an interactive SSH terminal. At the first `Type YES` prompt, confirm that you have an external backup and can restore the router. Type `YES` and press Enter. Wait for the question about expansion and reboot. Type `YES` again and press Enter. Use uppercase letters without spaces. A blank or different answer at either prompt cancels the operation.
+1. Use an interactive SSH terminal. At the first `Type YES` prompt, confirm that you have an external backup and can restore the router. Type `YES` and press Enter. Wait for the question about expansion and reboot. Type `YES` again and press Enter. Use uppercase letters without spaces. If you see `Input not recognized` after using Backspace with a non-English keyboard layout, switch to English and type `YES` again at the same prompt. Press Enter on an empty line or type `NO` to cancel.
 2. The script installs tools and downloads an OpenWrt image for validation. If you see `STOP`, save the error and go to [troubleshooting](#recovery).
 3. **Keep the power connected.** SSH will disconnect. A freshly flashed card normally requires two reboots. The network may briefly return after the first one. The script waits 20 seconds and continues automatically. After SSH disconnects, wait about five minutes and go to step 6. Do not repeat step 5. If the router is still unreachable, give it more time. If the partition already filled the card, only one reboot is needed.
 

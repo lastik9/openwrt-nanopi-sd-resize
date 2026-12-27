@@ -1,5 +1,5 @@
 #!/bin/sh
-# openwrt-nanopi-sd-resize 1.0.5 | NanoPi R3S | BusyBox ash
+# openwrt-nanopi-sd-resize 1.0.6 | NanoPi R3S | BusyBox ash
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
 STATE=/root/.r3s-expand
@@ -63,15 +63,15 @@ boot_token() {
 checkpoint() {
     local token file line saved
     token=$(boot_token) || return 1
-    file=$(mktemp /root/r3s-handoff-105.XXXXXX) || return 1
+    file=$(mktemp /root/r3s-handoff-106.XXXXXX) || return 1
     line="$token $size $blocks $((size/8))"
     printf '%s\n' "$line" > "$file" && saved=$(cat "$file") &&
     [ "$saved" = "$line" ] || return 1
-    echo "Phase: handoff prepared (v1.0.5), ext4 $blocks -> $((size/8)) blocks"
+    echo "Phase: handoff prepared (v1.0.6), ext4 $blocks -> $((size/8)) blocks"
 }
 handoff_status() {
     local token file saved before capacity sectors
-    for file in /root/r3s-handoff-105.* /root/r3s-handoff-104.*; do
+    for file in /root/r3s-handoff-106.* /root/r3s-handoff-105.* /root/r3s-handoff-104.*; do
         [ -f "$file" ] && [ ! -L "$file" ] || continue
         token=$(boot_token) || die 'Cannot read current boot ID'
         read -r saved sectors before capacity < "$file" || die 'Unreadable handoff record'
@@ -478,13 +478,31 @@ space_ok() {
     free=$(printf '%s\n' "$usage" | awk 'END{print $4}') || return 1
     num "$free" && [ "$free" -gt "$2" ]
 }
+confirm_yes() {
+    local answer
+    while :; do
+        printf '%s Type YES: ' "$1" || return 1
+        IFS= read -r answer || return 1
+        case "$answer" in
+            YES) return 0;;
+            ''|[Nn]|[Nn][Oo]) return 1;;
+            *) echo 'Input not recognized. Switch to English and retype YES, or press Enter to cancel.' >&2;;
+        esac
+    done
+}
 confirm_backup() {
     echo 'This changes the SD card, auto-repairs ext4 and reboots. Damaged files can be lost.'
     [ -t 0 ] || die 'Use an interactive SSH terminal'
-    printf 'Backup saved off the card and recovery possible? Type YES: ' || die cancelled
-    IFS= read -r answer && [ "$answer" = YES ] || die cancelled
-    printf 'Expand the SD card and reboot now? Type YES: ' || die cancelled
-    IFS= read -r answer && [ "$answer" = YES ] || die cancelled
+    (
+        # Some SSH terminals erase only one byte of a multibyte character.
+        # If stty lacks iutf8, require a clean new line on malformed input.
+        if tty_mode=$(stty -g 2>/dev/null) && [ -n "$tty_mode" ] &&
+           stty iutf8 2>/dev/null; then
+            trap 'stty "$tty_mode" 2>/dev/null || exit 1' EXIT
+        fi
+        confirm_yes 'Backup saved off the card and recovery possible?' &&
+        confirm_yes 'Expand the SD card and reboot now?'
+    ) || die cancelled
 }
 main() {
     [ "$#" -le 1 ] || die 'Expected a single mode'
